@@ -1,4 +1,6 @@
 supabase
 python-dotenv
-pymupdf
 sentence-transformers
+pymupdf
+openai
+langsmith
