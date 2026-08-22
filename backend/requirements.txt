@@ -4,3 +4,6 @@ sentence-transformers
 pymupdf
 openai
 langsmith
+fastapi
+uvicorn[standard]
+pydantic
