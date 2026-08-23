@@ -1,9 +1,9 @@
 supabase
 python-dotenv
-sentence-transformers
 pymupdf
 openai
 langsmith
 fastapi
 uvicorn[standard]
 pydantic
+requests
