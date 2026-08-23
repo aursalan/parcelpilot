@@ -5,8 +5,9 @@ from pathlib import Path
 from datetime import datetime
 
 import fitz  # PyMuPDF
+import requests
+
 from dotenv import load_dotenv
-from sentence_transformers import SentenceTransformer
 from supabase import create_client
 
 
@@ -18,14 +19,29 @@ load_dotenv()
 
 SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_KEY = os.getenv("SUPABASE_KEY")
+NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY")
 
 DATA_DIRECTORY = Path("data")
 GLOBAL_DIRECTORY = DATA_DIRECTORY / "global"
 ACCOUNT_DIRECTORY = DATA_DIRECTORY / "accounts"
 
-# all-MiniLM-L6-v2 produces 384-dimensional embeddings
-EMBEDDING_MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
-EMBEDDING_DIMENSIONS = 384
+
+# ============================================================
+# NVIDIA EMBEDDING CONFIG
+# ============================================================
+
+EMBEDDING_MODEL_NAME = "nvidia/nemotron-3-embed-1b"
+
+EMBEDDING_DIMENSIONS = 2048
+
+NVIDIA_EMBEDDING_URL = (
+    "https://integrate.api.nvidia.com/v1/embeddings"
+)
+
+
+# ============================================================
+# CHUNKING
+# ============================================================
 
 CHUNK_SIZE = 1500
 CHUNK_OVERLAP = 250
@@ -36,10 +52,19 @@ CHUNK_OVERLAP = 250
 # ============================================================
 
 if not SUPABASE_URL:
-    raise ValueError("SUPABASE_URL is missing from .env")
+    raise ValueError(
+        "SUPABASE_URL is missing from .env"
+    )
 
 if not SUPABASE_KEY:
-    raise ValueError("SUPABASE_KEY is missing from .env")
+    raise ValueError(
+        "SUPABASE_KEY is missing from .env"
+    )
+
+if not NVIDIA_API_KEY:
+    raise ValueError(
+        "NVIDIA_API_KEY is missing from .env"
+    )
 
 
 # ============================================================
@@ -51,13 +76,15 @@ supabase = create_client(
     SUPABASE_KEY
 )
 
-print("Loading embedding model...")
 
-embedding_model = SentenceTransformer(
-    EMBEDDING_MODEL_NAME
-)
+# ============================================================
+# NVIDIA HEADERS
+# ============================================================
 
-print("Embedding model loaded.")
+NVIDIA_HEADERS = {
+    "Authorization": f"Bearer {NVIDIA_API_KEY}",
+    "Content-Type": "application/json"
+}
 
 
 # ============================================================
@@ -100,49 +127,73 @@ def identify_document_type(full_text, scope):
     Scope comes from the directory, not the filename/content.
     """
 
+    # --------------------------------------------------------
     # Account-specific PDFs
+    # --------------------------------------------------------
+
     if scope == "account":
+
         return "agreement"
 
+
+    # --------------------------------------------------------
     # Global support policy
+    # --------------------------------------------------------
+
     if re.search(
         r"\bSupport\s+Policy\b",
         full_text,
         re.IGNORECASE
     ):
+
         return "support_policy"
 
+
+    # --------------------------------------------------------
     # Global cancellation / service credit
+    # --------------------------------------------------------
+
     if (
         re.search(
             r"\bCancellation\b",
             full_text,
             re.IGNORECASE
         )
+
         or
+
         re.search(
             r"\bService\s+Credit\b",
             full_text,
             re.IGNORECASE
         )
     ):
+
         return "cancellation_service_credit"
 
+
+    # --------------------------------------------------------
     # Global operations / known issues
+    # --------------------------------------------------------
+
     if (
         re.search(
             r"\bOperations\b",
             full_text,
             re.IGNORECASE
         )
+
         or
+
         re.search(
             r"\bKnown\s+Issues\b",
             full_text,
             re.IGNORECASE
         )
     ):
+
         return "operations"
+
 
     raise ValueError(
         "Could not identify global document type"
@@ -169,15 +220,20 @@ def get_account_id_from_filename(pdf_path, scope):
     """
 
     if scope != "account":
+
         return None
+
 
     account_id = pdf_path.stem.strip()
 
+
     if not account_id:
+
         raise ValueError(
             f"Could not determine account_id from "
             f"{pdf_path.name}"
         )
+
 
     return account_id
 
@@ -195,15 +251,21 @@ def validate_account_id(account_id):
         supabase
         .table("accounts")
         .select("account_id")
-        .eq("account_id", account_id)
+        .eq(
+            "account_id",
+            account_id
+        )
         .execute()
     )
 
+
     if not response.data:
+
         raise ValueError(
             f"Account ID does not exist in "
             f"public.accounts: {account_id}"
         )
+
 
     return account_id
 
@@ -213,6 +275,7 @@ def validate_account_id(account_id):
 # ============================================================
 
 MONTHS = {
+
     "january": 1,
     "february": 2,
     "march": 3,
@@ -224,7 +287,8 @@ MONTHS = {
     "september": 9,
     "october": 10,
     "november": 11,
-    "december": 12,
+    "december": 12
+
 }
 
 
@@ -239,7 +303,9 @@ def parse_date(day, month, year):
         2026-01-01
     """
 
-    month_number = MONTHS[month.lower()]
+    month_number = MONTHS[
+        month.lower()
+    ]
 
     return datetime(
         int(year),
@@ -266,11 +332,17 @@ def extract_term(full_text):
     """
 
     pattern = (
+
         r"\bTerm\s*:\s*"
+
         r"(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})"
+
         r"\s*(?:to|-|–|—)\s*"
+
         r"(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})"
+
     )
+
 
     match = re.search(
         pattern,
@@ -278,8 +350,11 @@ def extract_term(full_text):
         re.IGNORECASE | re.DOTALL
     )
 
+
     if not match:
+
         return None, None
+
 
     start_date = parse_date(
         match.group(1),
@@ -287,11 +362,13 @@ def extract_term(full_text):
         match.group(3)
     )
 
+
     end_date = parse_date(
         match.group(4),
         match.group(5),
         match.group(6)
     )
+
 
     return start_date, end_date
 
@@ -310,9 +387,13 @@ def extract_effective_date(full_text):
     """
 
     pattern = (
+
         r"\bEffective\s*:\s*"
+
         r"(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})"
+
     )
+
 
     match = re.search(
         pattern,
@@ -320,8 +401,11 @@ def extract_effective_date(full_text):
         re.IGNORECASE
     )
 
+
     if not match:
+
         return None
+
 
     return parse_date(
         match.group(1),
@@ -345,9 +429,13 @@ def extract_updated_date(full_text):
     """
 
     pattern = (
+
         r"\bUpdated\s*:\s*"
+
         r"(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})"
+
     )
+
 
     match = re.search(
         pattern,
@@ -355,8 +443,11 @@ def extract_updated_date(full_text):
         re.IGNORECASE
     )
 
+
     if not match:
+
         return None
+
 
     return parse_date(
         match.group(1),
@@ -382,24 +473,34 @@ def extract_status(full_text):
 
     text = full_text.upper()
 
-    # Check DEPRECATED first.
+
+    # --------------------------------------------------------
+    # Check DEPRECATED first
+    # --------------------------------------------------------
+
     if re.search(
         r"\bDEPRECATED\b",
         text
     ):
+
         return "DEPRECATED"
+
 
     if re.search(
         r"\bCURRENT\b",
         text
     ):
+
         return "CURRENT"
+
 
     if re.search(
         r"\bACTIVE\b",
         text
     ):
+
         return "ACTIVE"
+
 
     return None
 
@@ -417,42 +518,149 @@ def chunk_text(text):
 
     start = 0
 
+
     while start < len(text):
 
-        end = start + CHUNK_SIZE
+        end = (
+            start + CHUNK_SIZE
+        )
 
-        chunk = text[start:end].strip()
+        chunk = text[
+            start:end
+        ].strip()
+
 
         if chunk:
-            chunks.append(chunk)
 
-        start += CHUNK_SIZE - CHUNK_OVERLAP
+            chunks.append(
+                chunk
+            )
+
+
+        start += (
+            CHUNK_SIZE
+            - CHUNK_OVERLAP
+        )
+
 
     return chunks
 
 
 # ============================================================
-# EMBEDDINGS
+# NVIDIA EMBEDDING
 # ============================================================
 
 def create_embedding(text):
     """
-    Create a 384-dimensional embedding using
-    all-MiniLM-L6-v2.
+    Create a 2048-dimensional embedding using
+    NVIDIA nemotron-3-embed-1b.
+
+    This is a document embedding, so the model
+    receives input_type='passage'.
     """
 
-    embedding = embedding_model.encode(
-        text,
-        normalize_embeddings=True
+    if not text or not text.strip():
+
+        raise ValueError(
+            "Cannot create an embedding "
+            "for empty text."
+        )
+
+
+    payload = {
+
+        "model":
+            EMBEDDING_MODEL_NAME,
+
+        "input":
+            text,
+
+        "input_type":
+            "passage"
+
+    }
+
+
+    response = requests.post(
+
+        NVIDIA_EMBEDDING_URL,
+
+        headers=NVIDIA_HEADERS,
+
+        json=payload,
+
+        timeout=120
     )
 
-    embedding = embedding.tolist()
+
+    # --------------------------------------------------------
+    # Check HTTP status
+    # --------------------------------------------------------
+
+    if response.status_code != 200:
+
+        raise RuntimeError(
+
+            "NVIDIA embedding API failed.\n"
+
+            f"Status code: "
+            f"{response.status_code}\n"
+
+            f"Response: "
+            f"{response.text}"
+
+        )
+
+
+    data = response.json()
+
+
+    # --------------------------------------------------------
+    # Validate response structure
+    # --------------------------------------------------------
+
+    if "data" not in data:
+
+        raise RuntimeError(
+
+            "NVIDIA embedding response "
+            "does not contain 'data'.\n"
+
+            f"Response: {data}"
+
+        )
+
+
+    if not data["data"]:
+
+        raise RuntimeError(
+            "NVIDIA returned no embeddings."
+        )
+
+
+    embedding = data[
+        "data"
+    ][0][
+        "embedding"
+    ]
+
+
+    # --------------------------------------------------------
+    # Validate dimensions
+    # --------------------------------------------------------
 
     if len(embedding) != EMBEDDING_DIMENSIONS:
+
         raise ValueError(
-            f"Expected {EMBEDDING_DIMENSIONS} dimensions, "
-            f"but received {len(embedding)}"
+
+            f"Expected "
+            f"{EMBEDDING_DIMENSIONS} dimensions, "
+
+            f"but received "
+            f"{len(embedding)}"
+
         )
+
 
     return embedding
 
@@ -470,9 +678,11 @@ def create_document_id(pdf_path):
         DATA_DIRECTORY
     )
 
+
     path_string = str(
         relative_path
     ).lower().strip()
+
 
     return hashlib.sha256(
         path_string.encode("utf-8")
@@ -494,7 +704,10 @@ def delete_existing_document(document_id):
         supabase
         .table("policy_documents")
         .delete()
-        .eq("document_id", document_id)
+        .eq(
+            "document_id",
+            document_id
+        )
         .execute()
     )
 
@@ -503,12 +716,20 @@ def delete_existing_document(document_id):
 # PROCESS ONE PDF
 # ============================================================
 
-def process_pdf(pdf_path, scope):
+def process_pdf(
+    pdf_path,
+    scope
+):
 
     print()
     print("=" * 70)
-    print(f"Processing: {pdf_path}")
+
+    print(
+        f"Processing: {pdf_path}"
+    )
+
     print("=" * 70)
+
 
     # --------------------------------------------------------
     # Extract PDF
@@ -518,38 +739,52 @@ def process_pdf(pdf_path, scope):
         pdf_path
     )
 
+
     if not pages:
-        print("WARNING: No text extracted.")
+
+        print(
+            "WARNING: No text extracted."
+        )
+
         return
+
 
     full_text = "\n\n".join(
         page["text"]
         for page in pages
     )
 
+
     # --------------------------------------------------------
     # Identify document type
     # --------------------------------------------------------
 
-    document_type = identify_document_type(
-        full_text,
-        scope
+    document_type = (
+        identify_document_type(
+            full_text,
+            scope
+        )
     )
+
 
     # --------------------------------------------------------
     # Account ID
     # --------------------------------------------------------
 
-    account_id = get_account_id_from_filename(
-        pdf_path,
-        scope
+    account_id = (
+        get_account_id_from_filename(
+            pdf_path,
+            scope
+        )
     )
+
 
     if scope == "account":
 
         validate_account_id(
             account_id
         )
+
 
     # --------------------------------------------------------
     # Status
@@ -559,34 +794,44 @@ def process_pdf(pdf_path, scope):
         full_text
     )
 
+
     # --------------------------------------------------------
     # Date metadata
     # --------------------------------------------------------
 
     term_start = None
     term_end = None
+
     effective_from = None
     updated_at = None
 
+
     if scope == "account":
 
-        term_start, term_end = extract_term(
-            full_text
+        term_start, term_end = (
+            extract_term(
+                full_text
+            )
         )
 
     else:
 
         if document_type == "operations":
 
-            updated_at = extract_updated_date(
-                full_text
+            updated_at = (
+                extract_updated_date(
+                    full_text
+                )
             )
 
         else:
 
-            effective_from = extract_effective_date(
-                full_text
+            effective_from = (
+                extract_effective_date(
+                    full_text
+                )
             )
+
 
     # --------------------------------------------------------
     # Authority
@@ -594,23 +839,36 @@ def process_pdf(pdf_path, scope):
 
     if scope == "account":
 
-        authority = "customer_agreement"
+        authority = (
+            "customer_agreement"
+        )
 
     elif document_type == "support_policy":
 
-        authority = "global_policy"
+        authority = (
+            "global_policy"
+        )
 
-    elif document_type == "cancellation_service_credit":
+    elif document_type == (
+        "cancellation_service_credit"
+    ):
 
-        authority = "global_sop"
+        authority = (
+            "global_sop"
+        )
 
     elif document_type == "operations":
 
-        authority = "global_operations"
+        authority = (
+            "global_operations"
+        )
 
     else:
 
-        authority = "global_policy"
+        authority = (
+            "global_policy"
+        )
+
 
     # --------------------------------------------------------
     # Display metadata
@@ -635,11 +893,13 @@ def process_pdf(pdf_path, scope):
         f"  Status:         {status}"
     )
 
+
     if account_id:
 
         print(
             f"  Account ID:     {account_id}"
         )
+
 
     if term_start:
 
@@ -647,11 +907,13 @@ def process_pdf(pdf_path, scope):
             f"  Term Start:     {term_start}"
         )
 
+
     if term_end:
 
         print(
             f"  Term End:       {term_end}"
         )
+
 
     if effective_from:
 
@@ -660,11 +922,14 @@ def process_pdf(pdf_path, scope):
             f"{effective_from}"
         )
 
+
     if updated_at:
 
         print(
-            f"  Updated At:     {updated_at}"
+            f"  Updated At:     "
+            f"{updated_at}"
         )
+
 
     # --------------------------------------------------------
     # Document ID
@@ -674,6 +939,7 @@ def process_pdf(pdf_path, scope):
         pdf_path
     )
 
+
     # --------------------------------------------------------
     # Remove existing chunks
     # --------------------------------------------------------
@@ -681,6 +947,7 @@ def process_pdf(pdf_path, scope):
     delete_existing_document(
         document_id
     )
+
 
     # --------------------------------------------------------
     # Chunk
@@ -690,56 +957,87 @@ def process_pdf(pdf_path, scope):
         full_text
     )
 
+
     print()
     print(
         f"Created {len(chunks)} chunks."
     )
 
+
     # --------------------------------------------------------
     # Generate embeddings and insert
     # --------------------------------------------------------
 
-    for index, chunk in enumerate(chunks):
+    for index, chunk in enumerate(
+        chunks
+    ):
 
         print(
             f"Embedding chunk "
             f"{index + 1}/{len(chunks)}..."
         )
 
+
         embedding = create_embedding(
             chunk
         )
 
+
         row = {
-            "document_id": document_id,
-            "document_name": pdf_path.name,
 
-            "content": chunk,
+            "document_id":
+                document_id,
 
-            "embedding": embedding,
+            "document_name":
+                pdf_path.name,
 
-            "scope": scope,
-            "document_type": document_type,
+            "content":
+                chunk,
 
-            "account_id": account_id,
+            "embedding":
+                embedding,
 
-            "status": status,
+            "scope":
+                scope,
 
-            "effective_from": effective_from,
-            "updated_at": updated_at,
+            "document_type":
+                document_type,
 
-            "term_start": term_start,
-            "term_end": term_end,
+            "account_id":
+                account_id,
 
-            "authority": authority
+            "status":
+                status,
+
+            "effective_from":
+                effective_from,
+
+            "updated_at":
+                updated_at,
+
+            "term_start":
+                term_start,
+
+            "term_end":
+                term_end,
+
+            "authority":
+                authority
+
         }
+
 
         (
             supabase
-            .table("policy_documents")
-            .insert(row)
+            .table(
+                "policy_documents"
+            )
+            .insert(
+                row
+            )
             .execute()
         )
+
 
     print()
     print("SUCCESS")
@@ -749,7 +1047,10 @@ def process_pdf(pdf_path, scope):
 # PROCESS DIRECTORY
 # ============================================================
 
-def process_directory(directory, scope):
+def process_directory(
+    directory,
+    scope
+):
     """
     Process all PDFs inside a directory.
     """
@@ -757,12 +1058,17 @@ def process_directory(directory, scope):
     if not directory.exists():
 
         raise FileNotFoundError(
-            f"Directory does not exist: {directory}"
+
+            f"Directory does not exist: "
+            f"{directory}"
+
         )
+
 
     pdf_files = sorted(
         directory.glob("*.pdf")
     )
+
 
     print()
     print(
@@ -770,8 +1076,10 @@ def process_directory(directory, scope):
         f"in {directory}"
     )
 
+
     successful = 0
     failed = 0
+
 
     for pdf_path in pdf_files:
 
@@ -782,11 +1090,14 @@ def process_directory(directory, scope):
                 scope
             )
 
+
             successful += 1
+
 
         except Exception as error:
 
             failed += 1
+
 
             print()
             print(
@@ -794,7 +1105,10 @@ def process_directory(directory, scope):
                 f"{pdf_path.name}:"
             )
 
-            print(error)
+            print(
+                error
+            )
+
 
     return successful, failed
 
@@ -808,19 +1122,26 @@ def main():
     if not GLOBAL_DIRECTORY.exists():
 
         raise FileNotFoundError(
+
             f"Global directory does not exist: "
             f"{GLOBAL_DIRECTORY}"
+
         )
+
 
     if not ACCOUNT_DIRECTORY.exists():
 
         raise FileNotFoundError(
+
             f"Accounts directory does not exist: "
             f"{ACCOUNT_DIRECTORY}"
+
         )
+
 
     total_successful = 0
     total_failed = 0
+
 
     # ========================================================
     # GLOBAL DOCUMENTS
@@ -828,16 +1149,25 @@ def main():
 
     print()
     print("#" * 70)
-    print("PROCESSING GLOBAL DOCUMENTS")
+
+    print(
+        "PROCESSING GLOBAL DOCUMENTS"
+    )
+
     print("#" * 70)
 
-    successful, failed = process_directory(
-        GLOBAL_DIRECTORY,
-        "global"
+
+    successful, failed = (
+        process_directory(
+            GLOBAL_DIRECTORY,
+            "global"
+        )
     )
+
 
     total_successful += successful
     total_failed += failed
+
 
     # ========================================================
     # ACCOUNT DOCUMENTS
@@ -845,16 +1175,25 @@ def main():
 
     print()
     print("#" * 70)
-    print("PROCESSING ACCOUNT DOCUMENTS")
+
+    print(
+        "PROCESSING ACCOUNT DOCUMENTS"
+    )
+
     print("#" * 70)
 
-    successful, failed = process_directory(
-        ACCOUNT_DIRECTORY,
-        "account"
+
+    successful, failed = (
+        process_directory(
+            ACCOUNT_DIRECTORY,
+            "account"
+        )
     )
+
 
     total_successful += successful
     total_failed += failed
+
 
     # ========================================================
     # SUMMARY
@@ -862,8 +1201,13 @@ def main():
 
     print()
     print("=" * 70)
-    print("INGESTION COMPLETE")
+
+    print(
+        "INGESTION COMPLETE"
+    )
+
     print("=" * 70)
+
 
     print(
         f"Successful: {total_successful}"
@@ -879,4 +1223,5 @@ def main():
 # ============================================================
 
 if __name__ == "__main__":
+
     main()
