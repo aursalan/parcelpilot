@@ -1,7 +1,7 @@
 import os
+import requests
 
 from dotenv import load_dotenv
-from sentence_transformers import SentenceTransformer
 from supabase import create_client
 from langsmith import traceable
 
@@ -16,12 +16,22 @@ load_dotenv()
 
 SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_KEY = os.getenv("SUPABASE_KEY")
+NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY")
+
+
+# ============================================================
+# EMBEDDING CONFIG
+# ============================================================
 
 EMBEDDING_MODEL_NAME = (
-    "sentence-transformers/all-MiniLM-L6-v2"
+    "nvidia/nemotron-3-embed-1b"
 )
 
-EMBEDDING_DIMENSIONS = 384
+EMBEDDING_DIMENSIONS = 2048
+
+NVIDIA_EMBEDDING_URL = (
+    "https://integrate.api.nvidia.com/v1/embeddings"
+)
 
 DEFAULT_LIMIT = 5
 
@@ -40,6 +50,11 @@ if not SUPABASE_KEY:
         "SUPABASE_KEY is missing from .env"
     )
 
+if not NVIDIA_API_KEY:
+    raise ValueError(
+        "NVIDIA_API_KEY is missing from .env"
+    )
+
 
 # ============================================================
 # CLIENTS
@@ -51,13 +66,19 @@ supabase = create_client(
 )
 
 
-print("Loading embedding model...")
+# ============================================================
+# NVIDIA HEADERS
+# ============================================================
 
-embedding_model = SentenceTransformer(
-    EMBEDDING_MODEL_NAME
-)
+NVIDIA_HEADERS = {
+    "Authorization": (
+        f"Bearer {NVIDIA_API_KEY}"
+    ),
 
-print("Embedding model loaded.")
+    "Content-Type": (
+        "application/json"
+    )
+}
 
 
 # ============================================================
@@ -66,22 +87,121 @@ print("Embedding model loaded.")
 
 def create_query_embedding(query):
     """
-    Convert the user's question into a 384-dimensional
-    embedding using the same model used during ingestion.
+    Convert the user's question into a 2048-dimensional
+    embedding using NVIDIA nemotron-3-embed-1b.
+
+    IMPORTANT:
+
+        Ingestion uses:
+            input_type = passage
+
+        Query search uses:
+            input_type = query
     """
 
-    embedding = embedding_model.encode(
-        query,
-        normalize_embeddings=True
+    if not query or not query.strip():
+
+        raise ValueError(
+            "Query cannot be empty."
+        )
+
+
+    # --------------------------------------------------------
+    # NVIDIA request
+    # --------------------------------------------------------
+
+    payload = {
+
+        "model":
+            EMBEDDING_MODEL_NAME,
+
+        "input":
+            query,
+
+        "input_type":
+            "query"
+
+    }
+
+
+    response = requests.post(
+
+        NVIDIA_EMBEDDING_URL,
+
+        headers=NVIDIA_HEADERS,
+
+        json=payload,
+
+        timeout=120
     )
 
-    embedding = embedding.tolist()
+
+    # --------------------------------------------------------
+    # Check response
+    # --------------------------------------------------------
+
+    if response.status_code != 200:
+
+        raise RuntimeError(
+
+            "NVIDIA embedding API failed.\n"
+
+            f"Status code: "
+            f"{response.status_code}\n"
+
+            f"Response: "
+            f"{response.text}"
+
+        )
+
+
+    data = response.json()
+
+
+    # --------------------------------------------------------
+    # Validate response structure
+    # --------------------------------------------------------
+
+    if "data" not in data:
+
+        raise RuntimeError(
+
+            "NVIDIA embedding response "
+            "does not contain 'data'.\n"
+
+            f"Response: {data}"
+
+        )
+
+
+    if not data["data"]:
+
+        raise RuntimeError(
+            "NVIDIA returned no embeddings."
+        )
+
+
+    embedding = (
+        data["data"][0]["embedding"]
+    )
+
+
+    # --------------------------------------------------------
+    # Validate dimensions
+    # --------------------------------------------------------
 
     if len(embedding) != EMBEDDING_DIMENSIONS:
+
         raise ValueError(
-            f"Expected {EMBEDDING_DIMENSIONS} dimensions, "
-            f"but received {len(embedding)}"
+
+            f"Expected "
+            f"{EMBEDDING_DIMENSIONS} dimensions, "
+
+            f"but received "
+            f"{len(embedding)}"
+
         )
+
 
     return embedding
 
@@ -107,6 +227,8 @@ def search_documents(
 
         authenticated_user_id
                 ↓
+        NVIDIA query embedding
+                ↓
         match_policy_documents RPC
                 ↓
         retrieved documents
@@ -123,6 +245,7 @@ def search_documents(
     # --------------------------------------------------------
 
     if not query or not query.strip():
+
         raise ValueError(
             "Query cannot be empty."
         )
@@ -133,6 +256,7 @@ def search_documents(
     # --------------------------------------------------------
 
     if not authenticated_user_id:
+
         raise ValueError(
             "authenticated_user_id is required."
         )
@@ -142,8 +266,10 @@ def search_documents(
     # Create query embedding
     # --------------------------------------------------------
 
-    query_embedding = create_query_embedding(
-        query
+    query_embedding = (
+        create_query_embedding(
+            query
+        )
     )
 
 
@@ -152,15 +278,20 @@ def search_documents(
     # --------------------------------------------------------
 
     response = supabase.rpc(
+
         "match_policy_documents",
+
         {
-            "query_embedding": query_embedding,
+            "query_embedding":
+                query_embedding,
 
             "authenticated_user_id":
                 authenticated_user_id,
 
-            "match_count": limit
+            "match_count":
+                limit
         }
+
     ).execute()
 
 
@@ -176,27 +307,32 @@ def search_documents(
     if not retrieved_documents:
 
         return {
+
             "success": False,
 
             "retrieved_documents": [],
 
             "policy_resolution": {
-                "decision": (
-                    "INSUFFICIENT_EVIDENCE"
-                ),
 
-                "applicable_rule": "",
+                "decision":
+                    "INSUFFICIENT_EVIDENCE",
 
-                "source_document": "",
+                "applicable_rule":
+                    "",
 
-                "override_applied": False,
+                "source_document":
+                    "",
+
+                "override_applied":
+                    False,
 
                 "reason": (
                     "No authorized policy documents "
                     "were retrieved."
                 ),
 
-                "confidence": "LOW"
+                "confidence":
+                    "LOW"
             }
         }
 
@@ -206,8 +342,12 @@ def search_documents(
     # --------------------------------------------------------
 
     policy_resolution = resolve_policy(
+
         question=query,
-        retrieved_documents=retrieved_documents
+
+        retrieved_documents=(
+            retrieved_documents
+        )
     )
 
 
@@ -216,6 +356,7 @@ def search_documents(
     # --------------------------------------------------------
 
     return {
+
         "success": True,
 
         "retrieved_documents": (
@@ -235,10 +376,13 @@ def search_documents(
 def print_results(result):
 
     if not result:
+
         print()
+
         print(
             "No policy search result."
         )
+
         return
 
 
@@ -257,7 +401,11 @@ def print_results(result):
 
         print()
         print("=" * 70)
-        print("POLICY RESOLUTION")
+
+        print(
+            "POLICY RESOLUTION"
+        )
+
         print("=" * 70)
 
         print()
@@ -350,8 +498,11 @@ def print_results(result):
 
 
     for index, document in enumerate(
+
         retrieved_documents,
+
         start=1
+
     ):
 
         print()
@@ -448,16 +599,21 @@ def main():
 
 
     authenticated_user_id = input(
+
         "\nEnter authenticated user ID: "
+
     ).strip()
 
 
     query = input(
+
         "Enter your question: "
+
     ).strip()
 
 
     result = search_documents(
+
         query=query,
 
         authenticated_user_id=(
