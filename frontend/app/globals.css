@@ -1,0 +1,76 @@
+@import "tailwindcss";
+
+:root {
+  --background: #ffffff;
+  --foreground: #171717;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0a0a0a;
+    --foreground: #ededed;
+  }
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+/* =========================================
+   CURSOR / CARET
+   ========================================= */
+
+/* Normal arrow cursor everywhere */
+* {
+  cursor: default;
+  caret-color: transparent;
+}
+
+/* Text cursor ONLY where the user can type */
+input,
+textarea {
+  cursor: text;
+  caret-color: #171717;
+}
+
+/* Buttons should use the pointer cursor */
+button,
+a {
+  cursor: pointer;
+}
+
+/* Don't show text-selection cursor on labels/headings */
+label,
+p,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+span,
+div {
+  cursor: default;
+}
+
+/* =========================================
+   BUTTON FOCUS
+   ========================================= */
+
+button:focus {
+  outline: none;
+}
+
+button:focus-visible {
+  outline: 2px solid #d4d4d4;
+  outline-offset: 2px;
+}
