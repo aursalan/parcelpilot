@@ -1,14 +1,13 @@
 # Overview
 
-ParcelPilot Support Agent is an AI-powered support chatbot designed to serve both ParcelPilot customers and authorised internal support/operations staff through the same conversational interface.
+ParcelPilot is an AI-powered support chatbot designed to serve both ParcelPilot customers and authorised internal support/operations staff through the same conversational interface.
 
-The key design decision is that the agent is **user-aware and data-scoped**. Each authenticated user is associated with the account and operational data they are allowed to access. The agent uses this identity and account context
-when retrieving information, ensuring that responses are based only on data available to that user.
+The key design decision is that the agent is **user-aware and data-scoped**. Each authenticated user is associated with the account and operational data they are allowed to access. The agent uses this identity and account context when retrieving information, ensuring that responses are based only on data available to that user.
 
 This allows the same underlying agent to support different user contexts:
 
 - **Customers** can ask questions about their own shipments, orders, account, tickets, and applicable policies.
-- **Support / Operations staff** can investigate the customer issues and operational information available to their authorised account context.
+- **Support / Operations Staff** can investigate the customer issues and operational information available to their authorised account context.
 
 For example, a customer can ask:
 > "What's the status of my shipment?"
@@ -17,11 +16,10 @@ while an authorised support user can investigate:
 
 > "Why was this customer's pickup missed?"
 
-The agent determines what information is required, retrieves the relevant structured or document-based data through its tools, and responds using the available context. When a request cannot be reliably resolved or requires
-human intervention, the workflow can escalate the issue.
+The agent determines what information is required, retrieves the relevant structured or document-based data through its tools, and responds using the available context. When a request cannot be reliably resolved or requires human intervention, the workflow can escalate the issue.
 
 ---
-# How to Run and setup
+# How to Run and Setup
 ### Prerequisites
 
 The following tools are required to run the project locally:
@@ -30,8 +28,7 @@ The following tools are required to run the project locally:
 - Node.js and npm
 - Supabase CLI
 - A Supabase account/project
-
----
+- A Langsmith account/project 
 
 ### 1. Clone the Repository
 
@@ -42,64 +39,61 @@ cd parcelpilot
 
 ### 2. Configure Environment Variables
 
-The repository contains .env.example files for the required environment
-variables.
-
-Create the corresponding .env files from the examples and provide the
-credentials for your Supabase project and other required services.
-
-Do not commit the resulting .env files to the repository.
+The repository contains `.env.example` file in **backend** and **frontend** directory for the required environment variables. Create the corresponding `.env` files from the examples and provide the credentials for your Supabase project and other required services.
 
 ### 3. Create the Supabase Project
 
-Create a new project in Supabase.
+Create a new project in Supabase. After creating the project, navigate to the project directory **backend/supabase** containing the Supabase configuration and link the local project to the remote Supabase project:
 
-After creating the project, navigate to the project directory containing
-the Supabase configuration and link the local project to the remote
-Supabase project:
+```bash 
+npx supabase link --project-ref <project-ref>
+```
 
-`npx supabase link --project-ref <project-ref>`
-
-Replace <project-ref> with the project reference of your Supabase
-project.
+Replace <project-ref> with the project reference of your Supabase project.
 
 ### 4. Create the Database Schema and Seed Data
 
-The repository contains the database migrations and synthetic
-demonstration data under:
+The repository contains the database migrations and synthetic demonstration data under: **backend/supabase**
 
 From the directory containing the Supabase configuration, run:
 
-`npx supabase db push --include-seed`
+```bash
+npx supabase db push --include-seed
+```
 
-This applies the database migrations and loads the included synthetic
-seed data into the Supabase project.
-
-No manual table creation or manual data insertion is required.
+This applies the database migrations and loads the included synthetic seed data into the Supabase project. No manual table creation or manual data insertion is required.
 
 ### 5. Start the Python Backend
 
 Navigate to the backend:
 
+```bash
 cd backend
+```
 
 Create a Python virtual environment:
 
+```bash
 python -m venv .venv
+```
 
-Activate the virtual environment.
+Activate the virtual environment (Windows):
 
-Windows:
-
+```bash
 .\.venv\Scripts\Activate.ps1
+```
 
 Install the backend dependencies:
 
+```bash
 pip install -r requirements.txt
+```
 
 Start the Python API:
 
+```bash
 python api.py
+```
 
 The Python backend is now running and available to the frontend.
 
@@ -107,46 +101,33 @@ The Python backend is now running and available to the frontend.
 
 Open a new terminal and navigate to the frontend:
 
+```bash
 cd frontend
+```
 
 Install the Node.js dependencies:
 
+```bash
 npm install
+```
 
 Start the Next.js development server:
 
+```bash
 npm run dev
-
-The frontend can then be accessed through the local development URL
-shown by Next.js.
-
-### Database Reproducibility
-
-The Supabase schema and synthetic demonstration data required by the
-application are included in the repository.
-
-A fresh Supabase project can therefore be prepared using:
-
-npx supabase db push --include-seed
-
-The seed data is synthetic data created specifically for the assessment.
-No production customer data is included.
-
+```
+The frontend can then be accessed through the local development URL shown by Next.js.
 
 ---
 
 # Architecture
 
-ParcelPilot is built around a Next.js frontend, a Python agent backend,
-and Supabase for authentication and persistent operational data.
+### High Level Design 
+ParcelPilot is built around a Next.js frontend, a Python agent backend, and Supabase for authentication and persistent operational data.
 
-The application supports both customers and authorised support/operations
-users. Access begins with authentication, and the authenticated user's
-identity determines the data available to the agent.
+The application supports both customers and authorised support/operations users. Access begins with authentication, and the authenticated user's identity determines the data available to the agent.
 
-A separate application-level confirmation layer is used for operations
-that can modify or escalate support cases. The agent can identify and
-prepare the requested action, but the application asks the user for
+A separate application-level confirmation layer is used for operations that can modify or escalate support cases. The agent can identify and prepare the requested action, but the application asks the user for
 confirmation before executing sensitive operations.
 
 ```mermaid
@@ -154,15 +135,13 @@ flowchart LR
 
     User["User"]
 
-    subgraph Frontend["Next.js"]
+    subgraph Frontend["Next.js Frontend"]
         Login["Login"]
         Chat["Chat Interface"]
     end
 
     Auth["Supabase Auth"]
-
     API["Python API"]
-
     Agent["AI Support Agent"]
 
     subgraph Tools["Agent Tools"]
@@ -172,7 +151,6 @@ flowchart LR
     end
 
     Data["Supabase / PostgreSQL"]
-    Documents["Policy Documents"]
 
     User --> Login
     Login --> Auth
@@ -186,25 +164,19 @@ flowchart LR
     Agent --> Escalate
 
     Query --> Data
-    Search --> Documents
+    Search --> Data
+    Escalate --> Data
 ```
 
----
-# Agent Design
+### Agent Design
 
-ParcelPilot uses a single AI support agent with three tools exposed
-directly to the language model:
+ParcelPilot uses a single AI support agent with three tools exposed directly to the language model:
 
 1. `query_database`
 2. `search_documents`
 3. `prepare_escalation`
 
-The agent is intentionally not given direct access to ticket mutation
-operations. Creating, updating, and closing tickets are handled by the
-application layer after the agent has determined that an action is
-required.
-
-This creates a separation between **reasoning** and **execution**.
+The agent is intentionally not given direct access to ticket mutation operations. Creating, updating, and closing tickets are handled by the application layer after the agent has determined that an action is required. This creates a separation between **reasoning** and **execution**.
 
 ```mermaid
 flowchart TD
@@ -247,27 +219,39 @@ flowchart TD
     Escalate --> Action
     Action --> Confirm
 
-    Confirm -->|Confirmed| Create
-    Confirm -->|Confirmed| Update
-    Confirm -->|Confirmed| Close
+    Confirm -->|Confirmed| Create --> Answer
+    Confirm -->|Confirmed| Update --> Answer
+    Confirm -->|Confirmed| Close --> Answer
     Confirm -->|Rejected| Answer
+
+    Answer --> Agent
+    Agent --> Request
 ```
 
----
-# Tool Design 
-## `query_database`
+The agent is instrumented with LangSmith for tracing and monitoring agent and tool execution.
 
-The `query_database` tool provides the agent with controlled access to
-structured operational data.
+Tool calls are traced individually, making it possible to inspect:
 
-The tool does not accept an `account_id` from the user or model.
-Instead, it receives the authenticated user's ID and resolves the
-corresponding account through the `account_users` table.
+- Agent execution
+- Tool selection
+- Tool inputs and outputs
+- Database operations
+- Document retrieval
+- Policy resolution
+- Escalation preparation
+- Execution flow and latency
+
+This provides visibility into how the agent reaches a response and helps identify incorrect tool usage, retrieval issues, and unexpected agent behaviour.
+
+### Tool Design 
+#### 1. `query_database`
+
+The `query_database` tool provides the agent with controlled access to structured operational data. The tool does not accept an `account_id` from the user or model. Instead, it receives the authenticated user's ID and resolves the corresponding account through the `account_users` table.
 
 ```mermaid
 flowchart TD
 
-    Agent["Support Agent"]
+    Agent[" AI Support Agent"]
 
     Query["query_database"]
 
@@ -287,9 +271,9 @@ flowchart TD
         Close["close_ticket"]
     end
 
-    Accounts[("accounts")]
-    Orders[("orders")]
-    Tickets[("tickets")]
+    Accounts[("accounts")] --> Query
+    Orders[("orders")]  --> Query
+    Tickets[("tickets")]  --> Query
 
     Agent --> Query
 
@@ -307,34 +291,24 @@ flowchart TD
 
     Update --> Tickets
     Close --> Tickets
+    Query --> Agent
 ```
 
----
-## `search_documents`
+#### 2. `search_documents`
 
-The `search_documents` tool is responsible for retrieving authorized
-policy and document information relevant to a user's question.
-
-The retrieval pipeline uses semantic search rather than relying on
-keyword matching alone.
+The `search_documents` tool is responsible for retrieving authorized policy and document information relevant to a user's question.
+The retrieval pipeline uses semantic search rather than relying on keyword matching alone.
 
 ```mermaid
 flowchart TD
 
-    Agent["Support Agent"]
+    Agent["AI Support Agent"]
 
     Search["search_documents"]
 
     User["authenticated_user_id"]
-    Query["User Question"]
-
-    Embed["Create Query Embedding"]
-
-    NVIDIA["NVIDIA<br/>nemotron-3-embed-1b"]
 
     RPC["match_policy_documents RPC"]
-
-    Authorized["Authorized Policy Documents"]
 
     Resolver["policy_resolver"]
 
@@ -344,39 +318,23 @@ flowchart TD
 
     Agent --> Search
 
-    Search --> Query
     Search --> User
-
-    Query --> Embed
-    Embed --> NVIDIA
-
-    NVIDIA --> Embed
-
-    Embed --> RPC
     User --> RPC
 
-    RPC --> Authorized
-
-    Authorized --> Resolver
-
+    RPC --> Resolver
     Resolver --> Resolution
 
     Resolution --> Result
-    Authorized --> Result
 
     Result --> Search
     Search --> Agent
 ```
 
----
+#### 3. `prepare_escalation`
 
-## `prepare_escalation`
+The `prepare_escalation` tool handles requests where the support issue needs to be escalated to a support representative.
 
-`prepare_escalation` handles requests where the support issue needs to
-be escalated to a support representative.
-
-An important design decision is that the tool **does not create the
-ticket directly**.
+An important design decision is that the tool **does not create the ticket directly**.
 
 Instead, it:
 
@@ -389,7 +347,7 @@ Instead, it:
 ```mermaid
 flowchart TD
 
-    Agent["Support Agent"]
+    Agent["AI Support Agent"]
 
     Prepare["prepare_escalation"]
 
@@ -422,281 +380,169 @@ flowchart TD
     Preview --> Confirmation
 
     Confirmation -->|Confirmed| Create
-    Confirmation -->|Rejected| Cancel
+    Confirmation -->|Rejected| Cancel --> Prepare
 
-    Create --> UserID
-    Create --> Account
-    Create --> Ticket
+    Create --> Ticket --> Success --> Prepare
+    Prepare --> Agent
 ```
 
----
-# Document & Structured Data Handling
+### Document & Structured Data Handling
 
-ParcelPilot separates operational data from policy and document data.
-This allows the agent to use the appropriate source depending on the
-type of question being asked.
-
-```mermaid
-flowchart TB
-
-    Question["User Question"]
-
-    Agent["Support Agent"]
-
-    Structured["Structured Operational Data"]
-    Documents["Unstructured Policy Documents"]
-
-    DBTool["query_database"]
-    SearchTool["search_documents"]
-
-    Database[("Supabase / PostgreSQL")]
-
-    Embeddings["NVIDIA Embeddings"]
-    RPC["match_policy_documents"]
-    Resolver["policy_resolver"]
-
-    Answer["Grounded Response"]
-
-    Question --> Agent
-
-    Agent -->|Operational question| DBTool
-    Agent -->|Policy / document question| SearchTool
-
-    DBTool --> Database
-    Database --> Structured
-    Structured --> Answer
-
-    SearchTool --> Embeddings
-    Embeddings --> RPC
-    RPC --> Documents
-    Documents --> Resolver
-    Resolver --> Answer
-
-    Answer --> Agent
-```
-
----
-
-# Source Reliability & Conflict Handling
-
-The system separates operational facts from policy information and uses
-different sources depending on the type of question.
-
-### Source Priority
-
-For current operational state, the database is treated as the
-authoritative source.
-
-For policy questions, the system retrieves the relevant policy documents
-and passes them through the policy resolver before providing an answer.
-
-```mermaid
-flowchart TD
-
-    Question["User Question"]
-
-    Decision{"What type of information is required?"}
-
-    DB["Supabase / PostgreSQL"]
-    Docs["Policy Documents"]
-
-    Resolver["policy_resolver"]
-
-    Evidence["Available Evidence"]
-
-    Response["Agent Response"]
-
-    Insufficient["Insufficient Evidence"]
-
-    Question --> Decision
-
-    Decision -->|Current operational state| DB
-    Decision -->|Policy / rules| Docs
-
-    Docs --> Resolver
-    Resolver --> Evidence
-
-    DB --> Evidence
-
-    Evidence --> Response
-    Evidence --> Insufficient
-
-    Insufficient --> Response
-```
-
----
-# Major Technical Trade-offs
-
-Several design decisions were made to keep the system reliable, easy to
-reason about, and practical to extend.
-
-### 1. Single Agent vs. Multi-Agent Architecture
-
-I chose a single support agent with specialised tools instead of multiple
-agents for customers, operations, policies, and escalations.
+ParcelPilot separates operational data from policy and document data. This allows the agent to use the appropriate source depending on the type of question being asked.
 
 ```mermaid
 flowchart LR
 
-    User["User"]
+    Agent["AI Support Agent"]
 
-    Agent["Single Support Agent"]
+    subgraph OP["Operational Data Flow"]
+        DBTool["query_database"]
+    end
 
-    DB["query_database"]
-    Docs["search_documents"]
-    Escalate["prepare_escalation"]
+    subgraph POL["Policy / Document Flow"]
+        SearchTool["search_documents"]
+        RPC["match_policy_documents RPC"]
+        Resolver["policy_resolver"]
+        Policy["Policy Resolution<br/>+ Documents"]
 
-    User --> Agent
+        SearchTool --> RPC
+        RPC --> Resolver
+        Resolver --> Policy
+    end
 
-    Agent --> DB
-    Agent --> Docs
-    Agent --> Escalate
+    Database[("Supabase / PostgreSQL")]
+
+    Agent --> DBTool
+    Agent --> SearchTool
+
+    DBTool --> Database
+    RPC --> Database
+
+    Database --> DBTool
+    Database --> RPC
+
+    Policy --> Agent
+    DBTool --> Agent
 ```
 
----
+### Source Reliability & Conflict Handling
 
-# Product Note
+The system separates operational facts from policy information and uses different sources depending on the type of question.
 
-## Additional Client Problem
+#### 1. Source Priority
 
-In addition to answering direct support questions, I focused on reducing
-the amount of manual investigation required to resolve a customer issue.
+- For current operational state, the database is treated as the authoritative source.
+- For policy questions, the system retrieves the relevant policy documents and passes them through the policy resolver before providing an answer.
 
-A support representative may need to look across account information,
-orders, tickets, shipment status, and applicable policies before they can
-respond to a customer.
+#### 2. Structured Data Reliability
+For account, order, and ticket information, the agent relies on the structured database rather than attempting to infer the current state from previous conversation context. The database lookup is also scoped to the authenticated user's account. For orders and tickets, the resolved account_id is included in the query so that a record from another account does not satisfy the request. This makes the database the source of truth for questions about current operational state.
 
-The ParcelPilot Support Agent brings these sources into a single
-conversational workflow.
+#### 3. Policy Reliability
+Policy information is handled through the document retrieval pipeline.
 
-For example, a question such as:
+The search_documents tool:
+- Creates a semantic embedding for the user's question.
+- Retrieves authorized policy documents.
+- Passes the retrieved documents to policy_resolver.
+- Returns the retrieved evidence and policy resolution to the agent.
 
-> "Can this shipment be cancelled?"
+The policy resolver is responsible for determining the applicable policy when multiple policy sources are relevant. More specific policy information can therefore take precedence over global policy information.
 
-may require both the current operational state of the shipment and the
-policy that applies to the account.
+#### 4. Insufficient Evidence
 
-The agent can retrieve the relevant operational data, search the
-applicable policy documents, resolve the policy, and provide a response
-without requiring the support representative to manually search across
-multiple systems.
+The system does not attempt to manufacture an answer when the required policy evidence is unavailable. If the document search does not return authorized documents, the policy-resolution layer returns an INSUFFICIENT_EVIDENCE result with low confidence. The agent can then avoid presenting an unsupported policy decision as fact and can instead explain that the available information is insufficient.
 
-The same workflow can also prepare actions such as creating an
-escalation, while requiring explicit user confirmation before the action
-is executed.
+#### 5. Conflicting Information
 
----
+When information comes from different sources, the system uses the source appropriate to the question. When a policy-specific source overrides a global policy, the policy_resolver determines the applicable policy rather than leaving the agent to arbitrarily choose between conflicting documents. For operational facts, the current database state takes precedence over information that may have appeared earlier in the conversation. The overall principle is: **Use the authoritative source for the type of claim being made, and do not fabricate an answer when sufficient evidence is unavailable.**
 
-## What I Would Build Next
+### Major Technical Trade-offs
 
-If this were developed further for ParcelPilot, I would focus on
-turning the prototype into a complete support operations platform.
+Several design decisions were made to keep the system reliable, easy to reason about, and practical to extend.
 
-### 1. Richer Shipment Visibility
+#### 1. Single Agent vs. Multi-Agent Architecture
 
-Integrate real-time carrier APIs so that support users can investigate
-shipment events, delays, delivery exceptions, and tracking information
-without switching systems.
+I chose a single support agent with specialised tools instead of multiple agents for customers, operations, policies, and escalations.
 
-### 2. Support Timeline
+- A multi-agent architecture could provide stronger separation between different domains, but it would also introduce additional orchestration, state management, and communication overhead.
+- For the current problem size, a single agent with well-defined tools provides a simpler architecture while still supporting both customer and internal support workflows.
 
-Provide a unified timeline containing:
+#### 2. Tool-Based Access vs. Direct Database Access
+The agent is not given unrestricted access to the database. Instead, database operations are exposed through application-defined functions. This makes the operations available to the agent explicit and allows the application to control how user identity and account scope are applied. The trade-off is that every new database capability requires a dedicated tool or an extension to an existing tool, but this provides
+much stronger control than allowing the model to construct arbitrary database operations.
 
-- Customer messages
-- Ticket events
-- Shipment events
-- Internal actions
-- Escalations
-- Policy decisions
+#### 3. Agent Actions vs. Application-Controlled Mutations
 
-This would give support representatives a complete view of an issue
-before responding.
+The agent can determine that an action is required, but consequential operations are not directly executed by the model. Instead, the agent produces an action request and the application handles confirmation and execution.
+This adds an extra interaction for operations such as creating, updating, or closing tickets. The trade-off is slightly more friction for the user in exchange for a safer boundary around consequential operations.
 
-### 3. Agent Evaluation & Monitoring
+#### 4. Semantic Document Search vs. Keyword Search
 
-Add systematic evaluation of agent responses and tool calls, including:
+Policy documents are retrieved using semantic embeddings rather than simple keyword matching. Semantic retrieval is better suited to natural-language support questions where the wording of the user's question may differ from the wording used in the policy document. The trade-off is additional infrastructure and embedding computation compared with a simpler keyword search approach.
 
-- Answer accuracy
-- Tool selection accuracy
-- Policy resolution accuracy
-- Escalation accuracy
-- Failed tool calls
-- Unsupported answers
+#### 5. Stateless Agent vs. Persistent Agent State
 
-### 4. Stronger Operational Controls
+The Python agent is designed to remain stateless. Persistent information such as accounts, orders, tickets, and policies is stored in the underlying data systems rather than being maintained inside the agent process.
+This makes deployment and scaling simpler. The trade-off is that the agent must retrieve the required context from the data sources instead of relying on persistent in-memory state.
 
-For higher-risk operations, I would introduce configurable approval
-levels based on the type of action and the user's role.
+#### 6. Shared Agent vs. Separate Customer and Operations Agents
 
-For example, closing a ticket could require a different level of
-approval from issuing a financial credit.
+The same underlying agent is used for both customer-facing and internal support workflows.  The distinction comes from the authenticated user's identity and the data available to that user. This avoids duplicating agent logic for two user experiences. The trade-off is that the shared agent requires stronger attention to user context and access boundaries.
 
-### 5. Support Analytics
+#### 7. Agent Observability vs. Minimal Infrastructure
 
-A support dashboard could show:
-
-- Most common customer issues
-- Average resolution time
-- Escalation rate
-- Frequently used policies
-- Unresolved questions
-- Agent resolution accuracy
-
-This would allow ParcelPilot to identify recurring operational problems
-rather than only resolving them individually.
+I added LangSmith tracing to make agent and tool execution observable during development and evaluation. Without tracing, debugging an agent can be difficult because the final response does not always reveal why a particular tool was selected or what information was retrieved. The trade-off is introducing an additional observability dependency and configuration requirement, but the visibility into agent behaviour is valuable for debugging and evaluating reliability.
 
 ---
 
-## What I Intentionally Left Out
+# Product
 
-To keep the assessment focused on the core AI support workflow, I
-intentionally left out several production-scale features.
+### Additional Client Problem: Trust and Reliability
 
-These include:
+I chose to focus on ParcelPilot's second additional problem: **trust and reliability**.
 
-- Real-time carrier integrations
-- Automated customer notifications
-- Advanced support-team administration
-- Complex role and permission management
-- Financial actions such as refunds or credits
-- Production-grade observability and alerting
-- Large-scale automated agent evaluation
-- Full support analytics
-- Multi-agent orchestration
+For a support AI to be useful in a logistics environment, users need to trust that its answers are based on the right information and that it will not take consequential actions without appropriate oversight.
 
-These would be valuable in a production system, but implementing them
-would have shifted the focus away from demonstrating the core support
-agent, its tools, data handling, policy reasoning, and confirmation
+I addressed this by designing the support workflow around reliable information retrieval, uncertainty handling, and controlled actions. The technical implementation and the reasoning behind these decisions are described in the Architecture and Agent Design sections above.
+
+The goal is to make the agent **appropriately confident rather than confidently wrong**, while still keeping the support workflow fast and useful.
+
+### What I Would Build Next
+
+Beyond the submitted scope, I would build:
+
+- Real-time carrier integrations for shipment tracking and exceptions.
+- A unified customer/ticket/shipment timeline for support teams.
+- Support analytics to identify recurring issues and operational trends.
+- More granular role-based approval workflows for higher-risk actions.
+- Automated customer notifications for important shipment or ticket events.
+
+### What I Intentionally Left Out
+
+I intentionally kept the submission focused on the core support-agent
 workflow.
 
----
+I left out:
 
-## Primary Product Metric
+- Real-time carrier integrations
+- Advanced support analytics
+- Production-scale agent evaluation
+- Complex role and permission administration
+- Financial operations such as refunds or credits
+- Automated customer notification workflows
+- Multi-agent orchestration
 
-The primary metric I would use is:
+### Primary Product Metric
 
-### Support Resolution Time
+**Correct Resolution Rate**
 
-**Average time taken by a support representative to resolve a customer
-issue.**
-
-The purpose of the product is not simply to generate an AI response.
-It is to reduce the amount of investigation and manual work required
-before a support issue can be resolved.
-
-I would measure the baseline resolution time before introducing the
-agent and compare it with resolution time when support representatives
-use the agent.
-
-A successful product should reduce resolution time **without reducing
-resolution accuracy or increasing inappropriate escalations**.
+The percentage of support interactions where the agent's answer or proposed resolution is confirmed to be correct. This metric directly measures whether the system is trustworthy and useful, rather than simply measuring how many conversations the agent handles.
 
 ---
 
-## AI Tool Usage
+# AI Tool Usage
 
-AI coding tools were used as development assistants throughout the
-implementation.
+AI coding tools were used as development assistants throughout the implementation.
 
 They were primarily used for:
 
@@ -704,12 +550,7 @@ They were primarily used for:
 - Debugging Python, Next.js, Supabase, and deployment issues.
 - Refining the frontend UI and user experience.
 - Reviewing and improving agent/tool implementations.
-- Troubleshooting database migrations, seed data, and deployment
-  configuration.
-- Generating and refining documentation and Mermaid architecture
-  diagrams.
+- Troubleshooting database migrations, seed data, and deployment configuration.
+- Generating and refining documentation and Mermaid architecture diagrams.
 
-AI assistance was used to accelerate development and debugging, while
-the final system architecture, tool boundaries, database design,
-confirmation workflow, product decisions, and implementation choices
-were reviewed and integrated into the submitted solution.
+AI assistance was used to accelerate development and debugging, while the final system architecture, tool boundaries, database design, confirmation workflow, product decisions, and implementation choices were reviewed and integrated.
